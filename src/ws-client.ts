@@ -323,12 +323,38 @@ class WsClient {
 
     private readonly requestHandlers = new Map<number, RequestHandler>();
     private readonly requestAborters = new Map<number, () => void>();
+    private readonly activeRequestHandlers = new Set<RequestHandler>();
+    private readonly activeRequestAborters = new Set<() => void>();
     private readonly subscriptions: Subscription[] = [];
     private readonly websocket: WebSocket;
     private readonly options: WsClientOptions<MethodHandler>;
     private readonly timeout: number;
     private shvApiVersion: ShvApiVersion | undefined = undefined;
     private pendingWebSocketData = new Uint8Array(0);
+
+    private readonly abortPendingRequests = () => {
+        const aborters = [...this.activeRequestAborters];
+        const requestHandlers = [...this.activeRequestHandlers];
+
+        this.activeRequestAborters.clear();
+        this.activeRequestHandlers.clear();
+        this.requestAborters.clear();
+        this.requestHandlers.clear();
+
+        for (const aborter of aborters) {
+            aborter();
+        }
+
+        for (const requestHandler of requestHandlers) {
+            if (requestHandler.options.onAbort !== undefined) {
+                try {
+                    requestHandler.options.onAbort();
+                } catch (error: unknown) {
+                    console.warn('Failed to abort a pending RPC request:', error);
+                }
+            }
+        }
+    };
 
     constructor(options: WsClientOptions<MethodHandler>) {
         if (typeof options !== 'object') {
@@ -401,6 +427,7 @@ class WsClient {
                 return;
             }
 
+            const requestHandlerState: {requestHandler?: RequestHandler} = {};
             try {
                 const shvPath = request.meta[RPC_MESSAGE_SHV_PATH];
                 const methodName = request.meta[RPC_MESSAGE_METHOD];
@@ -492,17 +519,25 @@ class WsClient {
                 );
 
                 if (result instanceof RequestHandler) {
+                    requestHandlerState.requestHandler = result;
                     this.requestHandlers.set(requestId, result);
+                    this.activeRequestHandlers.add(result);
                     result = result.options.result;
                 }
 
                 const {promise: abortedPromise, resolve: requestAborter} = Promise.withResolvers<typeof requestAborted>();
-
-                this.requestAborters.set(requestId, () => {
+                const aborter = () => {
                     requestAborter(requestAborted);
-                });
+                };
+
+                this.requestAborters.set(requestId, aborter);
+                this.activeRequestAborters.add(aborter);
                 const resultOrAborted = await Promise.race([result, abortedPromise]).finally(() => {
-                    this.requestAborters.delete(requestId);
+                    if (this.requestAborters.get(requestId) === aborter) {
+                        this.requestAborters.delete(requestId);
+                    }
+
+                    this.activeRequestAborters.delete(aborter);
                 });
 
                 if (resultOrAborted !== requestAborted) {
@@ -511,7 +546,6 @@ class WsClient {
                     });
                     respond(resultOrError);
                 }
-
             } catch (error: unknown) {
                 const sendError = (error: RpcError) => {
                     respond(makeIMap({
@@ -531,8 +565,13 @@ class WsClient {
                         break;
                 }
             } finally {
-                if (this.requestHandlers.has(requestId)) {
+                const {requestHandler} = requestHandlerState;
+                if (requestHandler !== undefined && this.requestHandlers.get(requestId) === requestHandler) {
                     this.requestHandlers.delete(requestId);
+                }
+
+                if (requestHandler !== undefined) {
+                    this.activeRequestHandlers.delete(requestHandler);
                 }
             }
         };
@@ -629,6 +668,8 @@ class WsClient {
             console.log('Websocket ERROR', evt);
             this.logDebug('Websocket ERROR');
         });
+
+        this.websocket.addEventListener('close', this.abortPendingRequests);
 
         if ('onWorkflows' in this.options) {
             this.workflowsProcedure(this.options);
