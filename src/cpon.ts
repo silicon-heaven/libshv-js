@@ -37,9 +37,9 @@ export const stringifyDate = (dt: DateTime) => {
             res += '+';
         }
 
-        res += (Math.trunc(utcOffset / 60)).toString().padStart(2, '0');
+        res += String(Math.trunc(utcOffset / 60)).padStart(2, '0');
         if ((utcOffset % 60) !== 0) {
-            res += (utcOffset % 60).toString().padStart(2, '0');
+            res += String(utcOffset % 60).padStart(2, '0');
         }
     }
 
@@ -932,18 +932,18 @@ class CponWriter {
     }
 
     writeUInt(num: UInt) {
-        const s = Number(num).toString();
+        const s = String(Number(num));
         this.ctx.writeStringUtf8(s);
         this.ctx.putByte('u'.codePointAt(0)!);
     }
 
     writeInt(num: Int) {
-        const s = num.toString();
+        const s = String(num);
         this.ctx.writeStringUtf8(s);
     }
 
     writeDouble(num: Double) {
-        let s = num.value.toString();
+        let s = String(num.value);
         if (!s.includes('.')) {
             s += '.';
         }
@@ -959,7 +959,7 @@ class CponWriter {
             this.ctx.putByte('-'.codePointAt(0)!);
         }
 
-        let str = mantisa.toString();
+        let str = String(mantisa);
         const n = str.length;
         const decPlaces = -exponent;
         if (decPlaces > 0 && decPlaces < n) {

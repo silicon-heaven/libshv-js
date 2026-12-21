@@ -21,7 +21,7 @@ class UInt<T extends number = number> {
     }
 
     toString() {
-        return this.value.toString();
+        return String(this.value);
     }
 }
 
