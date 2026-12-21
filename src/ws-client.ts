@@ -811,7 +811,7 @@ class WsClient {
         const makeRq = (value: IMap) => new RpcValueWithMetaData(makeMetaMap({
             [RPC_MESSAGE_CALLER_IDS]: undefined,
             [RPC_MESSAGE_REQUEST_ID]: rqId,
-            [RPC_MESSAGE_METHOD]: method ?? '',
+            [RPC_MESSAGE_METHOD]: method,
             [RPC_MESSAGE_SHV_PATH]: shvPath ?? '',
             ...(options?.requestUserId === true && {[RPC_MESSAGE_USER_ID]: ''}),
         }), value);
